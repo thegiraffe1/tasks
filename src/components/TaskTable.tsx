@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Priority, Task } from "@/types/task";
 import { isOverdue } from "@/types/task";
 import { cumulativeRemainingInDisplayOrder } from "@/lib/cumulativeDisplayOrder";
+import { DEFAULT_QUEUE } from "@/lib/queueUtils";
 
 type EditCell =
   | { taskId: string; field: "estimatedTime" | "realTime" | "deadline" | "priority" }
@@ -172,6 +173,10 @@ export function TaskTable({
             return (
               <tr key={task.id} className={rowClass}>
                 <td>
+                  <span className="task-queue-label">
+                    {task.queue?.trim() || DEFAULT_QUEUE}
+                  </span>
+                  {" "}
                   <button
                     type="button"
                     className="task-name-btn"

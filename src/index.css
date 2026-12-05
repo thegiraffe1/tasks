@@ -249,6 +249,15 @@ body {
   outline-offset: 2px;
 }
 
+.task-queue-label {
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
