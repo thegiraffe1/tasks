@@ -1,13 +1,14 @@
 import { useMemo } from "react";
 import type { Task } from "@/types/task";
 import { isOverdue } from "@/types/task";
-import { groupAndSortQueues, getDaysUntilDue } from "@/lib/queueUtils";
+import { groupAndSortQueues, getDaysUntilDue, type QueueGroup } from "@/lib/queueUtils";
 import "./QueueView.css";
 
 type Props = {
   tasks: Task[];
   onOpenTask: (task: Task) => void;
   onCompletionChange: (id: string, checked: boolean) => void;
+  onTriggerComplete?: (task: Task) => void;
 };
 
 function priorityClass(priority: string): string {
@@ -42,9 +43,79 @@ function formatDeadlineText(task: Task, today: Date): { text: string; overdue: b
   }
 }
 
-export function QueueView({ tasks, onOpenTask, onCompletionChange }: Props) {
+function getQueueTierBadge(group: QueueGroup): { label: string; className: string; title: string } {
+  switch (group.tier) {
+    case "overdue": {
+      const days = group.urgencyDays != null ? Math.abs(group.urgencyDays) : 1;
+      return {
+        label: `⚠️ Past Due (${days}d)`,
+        className: "queue-badge tier-badge-overdue",
+        title: `Most urgent task is overdue by ${days} day(s) (${group.mostUrgentDeadline})`,
+      };
+    }
+    case "today":
+      return {
+        label: "📅 Due Today",
+        className: "queue-badge tier-badge-today",
+        title: `Most urgent task is due today (${group.mostUrgentDeadline})`,
+      };
+    case "upcoming": {
+      const days = group.urgencyDays ?? 0;
+      const text = days === 1 ? "Due Tomorrow" : `Due in ${days}d`;
+      return {
+        label: `⏳ ${text}`,
+        className: "queue-badge tier-badge-upcoming",
+        title: `Earliest upcoming deadline is ${group.mostUrgentDeadline} (in ${days} days)`,
+      };
+    }
+    case "no-deadline":
+      return {
+        label: "📋 No Deadline",
+        className: "queue-badge tier-badge-neutral",
+        title: "All active tasks in this queue have no deadline specified",
+      };
+    case "empty":
+    default:
+      return {
+        label: "✓ All Done",
+        className: "queue-badge tier-badge-empty",
+        title: "No active tasks in this queue",
+      };
+  }
+}
+
+export function QueueView({ tasks, onOpenTask, onCompletionChange, onTriggerComplete }: Props) {
   const today = useMemo(() => new Date(), []);
   const queues = useMemo(() => groupAndSortQueues(tasks, today), [tasks, today]);
+
+  // Build lookup maps for subtasks info and parent tasks
+  const { subtaskStats } = useMemo(() => {
+    const map = new Map<string, Task>();
+    const childrenByParent = new Map<string, Task[]>();
+
+    for (const t of tasks) {
+      map.set(t.id, t);
+      if (t.parentId) {
+        const list = childrenByParent.get(t.parentId) || [];
+        list.push(t);
+        childrenByParent.set(t.parentId, list);
+      }
+    }
+
+    const stats = new Map<string, { index: number; total: number; parent: Task | null }>();
+
+    for (const [parentId, children] of childrenByParent.entries()) {
+      children.sort((a, b) => (a.subtaskIndex ?? 0) - (b.subtaskIndex ?? 0));
+      const total = children.length;
+      const parent = map.get(parentId) ?? null;
+      children.forEach((c, idx) => {
+        const displayIndex = c.subtaskIndex != null && c.subtaskIndex > 0 ? c.subtaskIndex : idx + 1;
+        stats.set(c.id, { index: displayIndex, total, parent });
+      });
+    }
+
+    return { subtaskStats: stats };
+  }, [tasks]);
 
   return (
     <div className="queue-view-container">
@@ -52,7 +123,7 @@ export function QueueView({ tasks, onOpenTask, onCompletionChange }: Props) {
         <p className="muted">No active queues found. Add a task to get started.</p>
       ) : (
         queues.map((group) => {
-          const logScore = group.score > 0 ? (Math.log10(group.score + 1)).toFixed(1) : "0.0";
+          const tierBadge = getQueueTierBadge(group);
 
           return (
             <div key={group.name} className="queue-row-section">
@@ -62,13 +133,26 @@ export function QueueView({ tasks, onOpenTask, onCompletionChange }: Props) {
                   <span className="queue-badge count-badge">
                     {group.tasks.length} {group.tasks.length === 1 ? "task" : "tasks"}
                   </span>
+                  {group.totalActiveHours > 0 && (
+                    <span className="queue-badge hours-badge" title="Total active hours in queue">
+                      ⏱️ {group.totalActiveHours}h
+                    </span>
+                  )}
                 </div>
-                <span
-                  className="queue-badge score-badge"
-                  title={`Raw urgency score: ${Math.round(group.score * 10) / 10} (log10 scaled)`}
-                >
-                  Score: {logScore}
-                </span>
+
+                <div className="queue-header-badges">
+                  {group.highestPriorityOnUrgentDate && (
+                    <span
+                      className={`queue-badge priority-indicator-badge ${priorityClass(group.highestPriorityOnUrgentDate)}`}
+                      title={`Highest priority task on urgent date: ${group.highestPriorityOnUrgentDate} (${group.priorityHoursOnUrgentDate[group.highestPriorityOnUrgentDate]}h)`}
+                    >
+                      Top: {group.highestPriorityOnUrgentDate}
+                    </span>
+                  )}
+                  <span className={tierBadge.className} title={tierBadge.title}>
+                    {tierBadge.label}
+                  </span>
+                </div>
               </div>
 
               <div className="queue-cards-scroll">
@@ -78,6 +162,7 @@ export function QueueView({ tasks, onOpenTask, onCompletionChange }: Props) {
                   group.tasks.map((task) => {
                     const overdue = isOverdue(task, today);
                     const dlInfo = formatDeadlineText(task, today);
+                    const stStat = subtaskStats.get(task.id);
 
                     return (
                       <div
@@ -95,9 +180,24 @@ export function QueueView({ tasks, onOpenTask, onCompletionChange }: Props) {
                         title="Click to view/edit task details"
                       >
                         <div className="queue-card-header">
-                          <span className="queue-task-title">
-                            {task.name}
-                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", overflow: "hidden" }}>
+                            <span className="queue-task-title">
+                              {task.name}
+                            </span>
+                            {stStat && stStat.parent && (
+                              <button
+                                type="button"
+                                className="subtask-badge-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (stStat.parent) onOpenTask(stStat.parent);
+                                }}
+                                title={`Part ${stStat.index} of ${stStat.total} — Click to view parent task: “${stStat.parent.name}”`}
+                              >
+                                {stStat.index}/{stStat.total}
+                              </button>
+                            )}
+                          </div>
                           <input
                             type="checkbox"
                             checked={task.completion}
@@ -105,7 +205,11 @@ export function QueueView({ tasks, onOpenTask, onCompletionChange }: Props) {
                             className="queue-card-checkbox"
                             onClick={(e) => e.stopPropagation()}
                             onChange={(e) => {
-                              onCompletionChange(task.id, e.target.checked);
+                              if (e.target.checked && onTriggerComplete) {
+                                onTriggerComplete(task);
+                              } else {
+                                onCompletionChange(task.id, e.target.checked);
+                              }
                               e.currentTarget.blur();
                             }}
                           />
