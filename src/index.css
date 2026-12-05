@@ -249,13 +249,28 @@ body {
   outline-offset: 2px;
 }
 
+.task-name-cell {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.task-name-cell .task-name-btn {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .task-queue-label {
+  flex: 0 0 auto;
+  max-width: 35%;
   padding: 0.1rem 0.4rem;
   border-radius: 999px;
   background: #e2e8f0;
   color: #334155;
   font-size: 0.75rem;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .modal-overlay {

@@ -202,13 +202,14 @@ export function TaskTable({
                 : task.priority;
 
             const stStat = subtaskStats.get(task.id);
+            const queue = task.queue?.trim() || DEFAULT_QUEUE;
 
             return (
               <tr key={task.id} className={rowClass}>
                 <td>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                    <span className="task-queue-label">
-                      {task.queue?.trim() || DEFAULT_QUEUE}
+                  <div className="task-name-cell">
+                    <span className="task-queue-label" title={queue}>
+                      {queue}
                     </span>
                     <button
                       type="button"
